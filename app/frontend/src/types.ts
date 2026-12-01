@@ -68,11 +68,10 @@ export interface FaceParsingResult {
 }
 
 export interface GestureResult {
-  status: "no_hand" | "collecting" | "detected" | "other";
+  status: "no_hand" | "detected";
   label: string | null;
   confidence: number | null;
   top: { label: string; prob: number }[];
-  progress: number;
   handedness: string | null;
   points: [number, number][] | null; // 21 điểm, toạ độ chuẩn hoá 0..1 theo frame
 }
@@ -115,7 +114,7 @@ export interface StreamResult {
   frame_size: [number, number];
   latency_ms: Record<string, number>;
   faces: Face[];
-  // mode "pipeline": AlphabetResult; mode "gesture" (tab Đức Anh): GestureResult
+  // Individual mode adds ranked letters and a hand overlay to the Live result.
   gesture?: AlphabetResult | GestureResult;
   face_parsing?: { error: string | null };
   head_pose?: { error: string | null };

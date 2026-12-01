@@ -1,7 +1,7 @@
 # FaceGuard web app config. Relative paths are resolved from the repo root.
 # Đổi model = đổi `type` / `path` ở đây, không sửa code.
 
-device: cpu
+device: cuda
 
 models:
   detector:
@@ -37,13 +37,14 @@ models:
     challenge:              # Hoan: liveness thích ứng + thử thách quay trái / phải
       type: adaptive_liveness
       path: model/individual/Hoan/adaptive-liveness-distilled.pt
-    gesture:                # Đức Anh: ký hiệu tay ASL động (cần requirements/hand-gestures.txt)
-      type: asl_dynamic
-      path: model/individual/Duc Anh/best (2).pt
+    gesture:                # Đức Anh: chữ cái ASL từ một khung hình
+      type: alphabet_mlp
+      path: model/individual/Duc Anh/best.pt
       hand_model: artifacts/hand_gestures/assets/hand_landmarker.task
+      device: auto
     head_pose:              # Thành: hướng quay khuôn mặt (landmark HRNet-W48 -> solvePnP)
       type: external
-      path: model/individual/Thanh/model.safetensors
+      path: model/individual/Thanh/Bản sao của Bản sao của best.pt
       predictor: src.head_pose.predictor:HeadPosePredictor
       device: auto           # GPU nếu có, không thì CPU (tự chọn bf16 nếu CPU hỗ trợ)
     face_parsing:           # Mạnh Đức: phân vùng da / lông mày / mắt / mũi / môi / miệng / tóc

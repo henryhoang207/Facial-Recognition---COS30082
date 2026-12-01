@@ -25,8 +25,8 @@ model/Emotion/emotionv4.pt
 model/individual/Nam Khanh/mask_mobilenetv3s.pt             Individual > Nam Khánh (face mask)
 model/individual/Gia Khanh/MLP-variable.pt                   Individual > Gia Khánh (attendance MLP)
 model/individual/Hoan/adaptive-liveness-distilled.pt         Individual > Hoan (adaptive liveness)
-model/individual/Duc Anh/best (2).pt                         Individual > Đức Anh (ASL signs, MLP + GRU)
-model/individual/Thanh/model.safetensors                     Individual > Đức Thành (head pose)
+model/individual/Duc Anh/best.pt                             Individual > Đức Anh (static ASL alphabet)
+model/individual/Thanh/Bản sao của Bản sao của best.pt       Individual > Đức Thành (head pose)
 model/individual/Duc/best.pt                                 Individual > Mạnh Đức (face parsing)
 artifacts/hand_gestures/assets/hand_landmarker.task          MediaPipe hand tracker for Đức Anh's tab
 ```
@@ -81,8 +81,8 @@ The other tabs use the modes in `app/backend/individual/` (one module per featur
 | Tab | Mode | What runs |
 | --- | --- | --- |
 | Hoan | `challenge` | Distilled MobileNetV3-Small liveness on every frame. A face above the checkpoint threshold after 5 frames passes; a doubtful face must turn to its own left and right (random order, 20°, 10 s). The turn is measured from YuNet's eye and nose points, so a flat photo cannot follow it. Only a verified face is recognised. |
-| Đức Anh | `gesture` | Đức Anh's code from `src/hand-gestures/` (MediaPipe hand landmarks, 2 s window, sequence features, MLP + GRU). No face detection. |
-| Đức Thành | `head_pose` | `src/head_pose/predictor.py`: Thành's checkpoint rebuilt as HRNet-W48 (timm) + a 1/8-feature neck and 1024-d hidden layer; its 68-point 300W head is decoded from a 256 px crop (1.4 x the face box) and fitted to a generic 3D face with `solvePnP` for yaw / pitch / roll. Only the 1/8 feature the head needs is computed; on CPU it picks bf16 when that is faster, `device: auto` uses a GPU when there is one, and the model runs on a background thread so the stream keeps its frame rate (landmarks follow the face box between results); a result whose landmarks disagree with YuNet's 5 points (hand over the face) falls back to those points. Needs `timm` (in requirements.txt). |
+| Đức Anh | `gesture` | MediaPipe tracks one hand and the Alphabet MLP classifies each frame as A–Z. The tab shows landmarks and the top three letters. J and Z scores reflect handshape in the current frame. |
+| Đức Thành | `head_pose` | `src/head_pose/predictor.py` loads the original PyTorch checkpoint and runs its HRNet-W48 300W head. It fits 68 landmarks to a generic 3D face with `solvePnP` and returns yaw, pitch, and roll. The model runs on a background thread and uses YuNet's five landmarks if the model landmarks disagree. |
 | Mạnh Đức | `face_parsing` | `src/face_parsing/predictor.py`: the BiSeNet-style network (ResNet-18, 11 LaPa classes, 512 px) rebuilt from Mạnh Đức's checkpoint, which loads strictly. Kept at 512 px (lower sizes lose the eyes and lips); bf16 on CPUs that support it (same masks, about 2x faster), GPU with `device: auto`, and a background thread so the stream keeps its frame rate; the mask is coloured, sent as a small PNG and moved with the face box between results. |
 
 ## Layout

@@ -1,4 +1,5 @@
 import { useApp } from "../App";
+import { StreamRate } from "../components/ui";
 import type { useCamera } from "../hooks/useCamera";
 import type { useFaceStream } from "../hooks/useFaceStream";
 import { StreamDot } from "../pages/Live";
@@ -77,7 +78,7 @@ export function StageBar({
   return (
     <div className="stage-bar">
       <StreamDot status={stream.status} />
-      <span className="num">{stream.fps.toFixed(1)} fps</span>
+      <StreamRate timing={stream.timing} cameraFps={camera.cameraFps} />
       <div className="pipeline-strip" aria-label="Time per step for the last frame">
         {stages.map((s) => (
           <span key={s.key} className={latency[s.key] !== undefined ? "step on" : "step"}>

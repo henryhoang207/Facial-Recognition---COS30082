@@ -8,6 +8,22 @@ import {
   useRef,
   useState,
 } from "react";
+import type { useFaceStream } from "../hooks/useFaceStream";
+
+export function StreamRate({ timing, cameraFps }: {
+  timing: ReturnType<typeof useFaceStream>["timing"];
+  cameraFps: number | null;
+}) {
+  return (
+    <details>
+      <summary className="num" title="Show frame timing">{timing.fps.toFixed(1)} fps</summary>
+      <div>Camera preview: {cameraFps === null ? "–" : `${cameraFps} fps`}</div>
+      <div>Capture + JPEG: {Math.round(timing.captureMs)} ms</div>
+      <div>WebSocket round trip: {Math.round(timing.roundTripMs)} ms</div>
+      <div>Wait before next capture: {Math.round(timing.waitMs)} ms</div>
+    </details>
+  );
+}
 
 /* Thanh xác suất có vạch threshold ------------------------------------------ */
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp } from "../App";
 import { CameraView } from "../components/CameraView";
-import { Empty, Meter } from "../components/ui";
+import { Empty, Meter, StreamRate } from "../components/ui";
 import { useCamera } from "../hooks/useCamera";
 import { useFaceStream } from "../hooks/useFaceStream";
 import { StreamDot } from "../pages/Live";
@@ -59,7 +59,7 @@ function AttendanceCamera({ gallerySize }: { gallerySize: number }) {
         />
         <div className="stage-bar">
           <StreamDot status={stream.status} />
-          <span className="num">{stream.fps.toFixed(1)} fps</span>
+          <StreamRate timing={stream.timing} cameraFps={camera.cameraFps} />
           {camera.devices.length > 1 && (
             <select className="select" aria-label="Camera" value={camera.deviceId} onChange={(e) => camera.setDeviceId(e.target.value)}>
               {camera.devices.map((device, i) => (

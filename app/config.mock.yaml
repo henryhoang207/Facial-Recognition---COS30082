@@ -31,12 +31,13 @@ models:
       type: adaptive_liveness
       path: model/individual/Hoan/adaptive-liveness-distilled.pt
     gesture:
-      type: asl_dynamic
-      path: model/individual/Duc Anh/best (2).pt
+      type: alphabet_mlp
+      path: model/individual/Duc Anh/best.pt
       hand_model: artifacts/hand_gestures/assets/hand_landmarker.task
+      device: auto
     head_pose:               # model thật của Thành nếu có checkpoint
       type: external
-      path: model/individual/Thanh/model.safetensors
+      path: model/individual/Thanh/Bản sao của Bản sao của best.pt
       predictor: src.head_pose.predictor:HeadPosePredictor
       device: auto           # GPU nếu có, không thì CPU (tự chọn bf16 nếu CPU hỗ trợ)
     face_parsing:            # model thật của Mạnh Đức nếu có checkpoint

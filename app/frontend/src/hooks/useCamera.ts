@@ -10,6 +10,25 @@ export function useCamera(enabled = true) {
   const [state, setState] = useState<CameraState>("starting");
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState<string>("");
+  const [cameraFps, setCameraFps] = useState<number | null>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    setCameraFps(null);
+    if (state !== "on" || !video?.requestVideoFrameCallback) return;
+    let first: VideoFrameCallbackMetadata | undefined;
+    const sample: VideoFrameRequestCallback = (_, frame) => {
+      if (!first) first = frame;
+      const elapsed = frame.presentationTime - first.presentationTime;
+      if (elapsed >= 1000) {
+        setCameraFps(Math.round((frame.presentedFrames - first.presentedFrames) * 1000 / elapsed));
+        first = frame;
+      }
+      callback = video.requestVideoFrameCallback(sample);
+    };
+    let callback = video.requestVideoFrameCallback(sample);
+    return () => video.cancelVideoFrameCallback(callback);
+  }, [state, deviceId]);
 
   useEffect(() => {
     if (!enabled) {
@@ -23,8 +42,8 @@ export function useCamera(enabled = true) {
       ?.getUserMedia({
         video: {
           deviceId: deviceId ? { exact: deviceId } : undefined,
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: CAPTURE_WIDTH },
+          frameRate: { ideal: 30 },
         },
         audio: false,
       })
@@ -59,11 +78,13 @@ export function useCamera(enabled = true) {
     if (!video || video.readyState < 2 || !video.videoWidth) return null;
     const canvas = (canvasRef.current ??= document.createElement("canvas"));
     const scale = Math.min(1, CAPTURE_WIDTH / video.videoWidth);
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
+    const width = Math.round(video.videoWidth * scale);
+    const height = Math.round(video.videoHeight * scale);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
   }, []);
 
-  return { videoRef, state, devices, deviceId, setDeviceId, capture };
+  return { videoRef, state, devices, deviceId, setDeviceId, capture, cameraFps };
 }

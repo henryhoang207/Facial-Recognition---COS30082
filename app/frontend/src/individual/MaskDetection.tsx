@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp } from "../App";
 import { CameraView } from "../components/CameraView";
-import { Empty, Meter } from "../components/ui";
+import { Empty, Meter, StreamRate } from "../components/ui";
 import { useCamera } from "../hooks/useCamera";
 import { useFaceStream } from "../hooks/useFaceStream";
 import { StreamDot } from "../pages/Live";
@@ -92,7 +92,7 @@ function MaskLive({ info }: { info: MaskInfo }) {
         />
         <div className="stage-bar">
           <StreamDot status={stream.status} />
-          <span className="num">{stream.fps.toFixed(1)} fps</span>
+          <StreamRate timing={stream.timing} cameraFps={camera.cameraFps} />
           <div className="pipeline-strip" aria-label="Time per step for the last frame">
             {STAGES.map((s) => (
               <span key={s.key} className={latency[s.key] !== undefined ? "step on" : "step"}>

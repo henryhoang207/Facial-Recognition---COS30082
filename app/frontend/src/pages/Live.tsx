@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, timeOf } from "../api";
 import { useApp } from "../App";
 import { CameraView } from "../components/CameraView";
-import { EmotionIcon, Empty, Meter, useToast } from "../components/ui";
+import { EmotionIcon, Empty, Meter, StreamRate, useToast } from "../components/ui";
 import { type CameraState, useCamera } from "../hooks/useCamera";
 import { type StreamStatus, useFaceStream } from "../hooks/useFaceStream";
 import type { AlphabetResult, AttendanceRow, Face, StreamEvent, StreamResult } from "../types";
@@ -71,7 +71,7 @@ export function Live() {
         />
         <div className="stage-bar">
           <StreamDot status={stream.status} />
-          <span className="num">{stream.fps.toFixed(1)} fps</span>
+          <StreamRate timing={stream.timing} cameraFps={camera.cameraFps} />
           <div className="pipeline-strip" aria-label="Time per step for the last frame">
             {STAGES.map((s) => (
               <span key={s.key} className={latency[s.key] !== undefined ? "step on" : "step"}>

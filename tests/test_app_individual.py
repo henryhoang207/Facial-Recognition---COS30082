@@ -1,5 +1,6 @@
 """Individual feature modes of the web app: python -m pytest tests/test_app_individual.py"""
 
+import json
 import struct
 from contextlib import contextmanager
 from importlib import import_module
@@ -20,12 +21,12 @@ from app.backend.individual import (
     challenge,
     face_parsing,
     from_box,
-    gesture,
     head_pose,
     to_box,
 )
 from app.backend.individual.geometry import head_angles
 from app.backend.main import create_app
+from app.backend.models.gestures import GestureRecognizer
 from app.backend.pipeline.pipeline import _Clock
 from app.backend.pipeline.tracker import Track
 
@@ -117,70 +118,124 @@ def test_face_parsing_overlay_from_points():
     assert sum(part["share"] for part in parts) == pytest.approx(1.0, abs=1e-3)
 
 
-def _gesture_checkpoint(path: Path) -> None:
-    features = import_module("src.hand-gestures.features")
-    models = import_module("src.hand-gestures.models")
-    columns = list(features.sequence_columns(False))
-    classes = ["J", "Z", "HELLO", "OTHER"]
-    net = models.GestureGRU(len(columns), len(classes))
+def _gesture_checkpoint(path: Path) -> dict:
+    alphabet = import_module("src.hand-gestures.alphabet")
+    mlp = import_module("src.hand-gestures.alphabet_mlp")
+    net = mlp.AlphabetMLP(len(alphabet.CLASSES), dropout=0)
+    with torch.no_grad():
+        for parameter in net.parameters():
+            parameter.zero_()
+        net[-1].bias[0] = 2
+    metadata = {
+        "model": "mlp",
+        "classes": list(alphabet.CLASSES),
+        "columns": list(alphabet.STATIC_COLUMNS),
+        "schema": alphabet.SCHEMA,
+    }
     torch.save(
         {
             "format_version": 1,
             "checkpoint_kind": "inference",
             "task": {f"model.{k}": v for k, v in net.state_dict().items()},
-            "metadata": {
-                "model": "mlp_gru",
-                "classes": classes,
-                "columns": columns,
-                "preprocess": {
-                    "sequence_length": 32,
-                    "include_body": False,
-                    "min_hand_coverage": 0.8,
-                    "max_hand_gap_sec": 0.1,
-                },
-            },
+            "metadata": metadata,
+            "val_metrics": {"val_accuracy": 0.96, "val_macro_f1": 0.95},
         },
         path,
     )
+    return metadata
 
 
-def test_gesture_stream_collects_then_classifies(tmp_path, monkeypatch):
+def test_individual_gesture_stream_classifies_the_first_visible_hand(
+    tmp_path, monkeypatch
+):
     pytest.importorskip("mediapipe")
     checkpoint, hand = tmp_path / "gesture.pt", tmp_path / "hand.task"
     _gesture_checkpoint(checkpoint)
     hand.write_bytes(b"stub")
-    model = gesture.DynamicGestureModel(checkpoint, hand)
-
     rng = np.random.default_rng(0)
     base = rng.uniform(0.3, 0.6, (21, 3)).astype(np.float32)
-    base[9] = base[0] + [0.1, 0.1, 0]  # bàn tay có kích thước
-    visible = {"on": False}
+    sessions = []
+    closed = []
 
     @contextmanager
     def fake_landmarker(_):
+        timestamps = []
+        sessions.append(timestamps)
+
         def detect(frame, ms):
-            if not visible["on"]:
-                return np.full((21, 3), np.nan, np.float32), "", 0.0, np.full((4, 2), np.nan)
-            return base + ms / 1e5, "Right", 0.9, np.full((4, 2), np.nan)
+            timestamps.append(ms)
+            if frame.mean() < 10:
+                return (
+                    np.full((21, 3), np.nan, np.float32),
+                    "",
+                    0.0,
+                    np.full((4, 2), np.nan),
+                )
+            return base, "Right", 0.9, np.full((4, 2), np.nan)
 
-        yield detect
+        try:
+            yield detect
+        finally:
+            closed.append(timestamps)
 
-    monkeypatch.setattr(gesture._module("landmarks"), "video_landmarker", fake_landmarker)
-    now = {"t": 100.0}
-    monkeypatch.setattr(gesture.time, "monotonic", lambda: now["t"])
-    feature = gesture.Feature(None, model, None)
-    frame = np.zeros((240, 320, 3), np.uint8)
-    assert feature.frame(frame, _Clock())["status"] == "no_hand"
-    visible["on"] = True
-    statuses = []
-    for _ in range(25):
-        now["t"] += 0.06
-        statuses.append(feature.frame(frame, _Clock()))
-    assert statuses[0]["status"] == "collecting" and statuses[0]["points"] is not None
-    final = statuses[-1]
-    assert final["status"] in ("detected", "other") and final["label"] in model.classes
-    assert len(final["top"]) == 3
-    feature.close()
+    landmarks = import_module("src.hand-gestures.landmarks")
+    monkeypatch.setattr(landmarks, "video_landmarker", fake_landmarker)
+    config = _config(
+        tmp_path,
+        {
+            "gesture": {
+                "type": "alphabet_mlp",
+                "path": str(checkpoint),
+                "hand_model": str(hand),
+                "device": "cpu",
+            }
+        },
+    )
+    dark = cv2.imencode(".jpg", np.zeros((240, 320, 3), np.uint8))[1].tobytes()
+    light = cv2.imencode(".jpg", np.full((240, 320, 3), 100, np.uint8))[1].tobytes()
+    with TestClient(create_app(config)) as client:
+        info = client.get("/api/health").json()["models"]["individual"]["gesture"]
+        assert info["available"] and len(info["classes"]) == 26
+        assert info["device"] == "cpu"
+        assert info["val_accuracy"] == 0.96 and info["val_macro_f1"] == 0.95
+        for first, jpeg in enumerate((dark, light), 1):
+            with client.websocket_connect("/ws/stream?mode=gesture") as ws:
+                assert ws.receive_json()["type"] == "ready"
+                ws.send_bytes(struct.pack(">I", first) + jpeg)
+                result = ws.receive_json()
+                assert result["faces"] == [] and "hand" in result["latency_ms"]
+                gesture = result["gesture"]
+                if jpeg == dark:
+                    assert gesture == {
+                        "status": "no_hand",
+                        "label": None,
+                        "confidence": None,
+                        "top": [],
+                        "handedness": None,
+                        "points": None,
+                    }
+                else:
+                    assert gesture["status"] == "detected" and gesture["label"] == "A"
+                    assert gesture["handedness"] == "Right"
+                    assert np.allclose(gesture["points"], base[:, :2])
+                    assert gesture["top"][0] == {
+                        "label": "A",
+                        "prob": gesture["confidence"],
+                    }
+                    assert len(gesture["top"]) == 3 and "gesture" in result["latency_ms"]
+    assert len(sessions) == 2 and closed == sessions
+
+
+def test_live_gesture_recognizer_accepts_the_existing_run_layout(tmp_path):
+    pytest.importorskip("mediapipe")
+    run = tmp_path / "mlp_test"
+    run.mkdir()
+    checkpoint, hand = run / "best.pt", tmp_path / "hand.task"
+    metadata = _gesture_checkpoint(checkpoint)
+    (run / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+    hand.write_bytes(b"stub")
+    assert GestureRecognizer(tmp_path, hand, "cpu").checkpoint == checkpoint
+    assert GestureRecognizer(run, hand, "cpu").checkpoint == checkpoint
 
 
 def _config(tmp_path: Path, individual: dict) -> Path:
@@ -314,6 +369,15 @@ def test_broken_gpu_falls_back_to_cpu(tmp_path, monkeypatch):
     path = tmp_path / "parsing.pt"
     classes = face_parsing.CLASSES
     torch.save({"weights": FaceParsingNet(len(classes)).state_dict(), "classes": classes, "side": 64}, path)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)  # máy báo có GPU nhưng không chạy được
+    original_to = FaceParsingNet.to
+
+    def fail_on_cuda(net, *args, **kwargs):
+        if args and args[0] == torch.device("cuda"):
+            raise RuntimeError("simulated CUDA failure")
+        return original_to(net, *args, **kwargs)
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(FaceParsingNet, "to", fail_on_cuda)
     predictor = FaceParsingPredictor(path, device="auto")
-    assert predictor.device.type == "cpu" and predictor.gpu_error
+    assert predictor.device.type == "cpu"
+    assert predictor.gpu_error == "RuntimeError: simulated CUDA failure"

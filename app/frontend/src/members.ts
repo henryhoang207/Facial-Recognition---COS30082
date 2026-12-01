@@ -52,8 +52,8 @@ export const MEMBERS: Member[] = [
     short: "Đức Anh",
     core: "Face recognition, Model B",
     feature: {
-      title: "ASL hand signs",
-      summary: "Reads moving ASL signs (J, Z, Hello, Sorry, Thank you, Yes, No) from one hand.",
+      title: "ASL alphabet",
+      summary: "Classifies handshapes from A to Z using one camera frame at a time.",
       component: HandGesture,
       model: "gesture",
     },

@@ -1,12 +1,13 @@
-"""Head pose for the web app from Thành's landmark checkpoint (model/individual/Thanh/model.safetensors).
+"""Head pose for the web app from Thành's landmark checkpoint.
 
-The checkpoint has no inference code in the repo, so the network is rebuilt from its weights:
+The loader accepts the native PyTorch training checkpoint and the legacy
+safetensors export. The inference network is rebuilt from their weights:
 
     net.b      HRNet-W48 (timm, features_only, incre modules) - matches the weights exactly
     net.neck   1x1 conv 256 -> 32 on the 1/8 feature, then GELU
     net.h      flatten (32 x 32 x 32) -> Linear 1024 -> ReLU -> Linear 1860 (dense head, 620 x (x, y, s))
     side.300w  Linear 1024 -> 68 x (x, y, s) on the same 1024 hidden vector
-    side.wflw  Linear 1024 -> 98 x (x, y, s)
+    side.wflw  Linear 1024 -> 98 x (x, y, s) (legacy export only)
     side_rf.*  per-point refinement heads (not used here)
 
 Decoding was chosen by testing on real faces against YuNet's eye, nose and mouth points: a square
@@ -14,7 +15,7 @@ Decoding was chosen by testing on real faces against YuNet's eye, nose and mouth
 (about 0.09 of the eye distance from YuNet's points, close to YuNet's own noise). Yaw, pitch and
 roll come from solvePnP of six 300W points on a generic 3D face.
 
-    pose = HeadPosePredictor("model/individual/Thanh/model.safetensors")
+    pose = HeadPosePredictor(checkpoint_path)
     pose.predict_frame(frame_bgr, box) -> {"yaw", "pitch", "roll", "landmarks"}
 """
 
@@ -129,6 +130,25 @@ def read_safetensors(path: str | Path) -> dict[str, torch.Tensor]:
 
 
 def load_landmark_net(path: str | Path) -> LandmarkNet:
+    if Path(path).suffix.lower() in {".pt", ".pth"}:
+        checkpoint = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+        if not isinstance(checkpoint, dict) or not all(
+            isinstance(checkpoint.get(key), dict) for key in ("net", "side_300w")
+        ):
+            raise ValueError("Head pose checkpoint needs net and side_300w state dicts")
+        backbone = checkpoint["net"]
+        head = {f"side_300w.{key}": value for key, value in checkpoint["side_300w"].items()}
+        if backbone.keys() & head.keys():
+            raise ValueError("Head pose checkpoint contains duplicate side_300w tensors")
+        net = LandmarkNet()
+        missing, unexpected = net.load_state_dict({**backbone, **head}, strict=False)
+        # The native checkpoint trains 300W. Head pose only calls landmarks_300w.
+        if set(missing) != {"side_wflw.weight", "side_wflw.bias"} or unexpected:
+            raise ValueError(
+                f"Invalid head pose checkpoint: missing={missing}, unexpected={unexpected}"
+            )
+        return net.eval()
+
     weights = read_safetensors(path)
     renamed = {}
     for key, value in weights.items():

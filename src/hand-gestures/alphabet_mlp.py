@@ -140,16 +140,16 @@ def train(
     ).fit(loader, resume=resume)
 
 
-def load_alphabet_predictor(run: Path, device: str = "cpu"):
-    """Load the best validation checkpoint and predict from unaugmented landmarks."""
-    saved = torch.load(run / "best.pt", map_location="cpu", weights_only=True)
+def load_alphabet_checkpoint(path: Path, device: str = "cpu"):
+    """Read a self-contained checkpoint and predict from unaugmented landmarks."""
+    saved = torch.load(path, map_location="cpu", weights_only=True)
     metadata = saved.get("metadata", {})
     if (
         saved.get("format_version") != 1
         or saved.get("checkpoint_kind") != "inference"
         or metadata.get("model") != "mlp"
     ):
-        raise ValueError(f"incompatible alphabet MLP checkpoint: {run}")
+        raise ValueError(f"incompatible alphabet MLP checkpoint: {path}")
     model = AlphabetMLP(len(metadata["classes"]), dropout=0)
     model.load_state_dict(
         {key.removeprefix("model."): value for key, value in saved["task"].items()}
@@ -161,4 +161,10 @@ def load_alphabet_predictor(run: Path, device: str = "cpu"):
         tensor = torch.as_tensor(points, dtype=torch.float32, device=device)
         return model(pose_features(tensor)).softmax(1).cpu().numpy()
 
-    return metadata, predict
+    return saved, predict
+
+
+def load_alphabet_predictor(run: Path, device: str = "cpu"):
+    """Load the best validation checkpoint in a training run."""
+    saved, predict = load_alphabet_checkpoint(run / "best.pt", device)
+    return saved["metadata"], predict
